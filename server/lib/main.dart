@@ -4,9 +4,9 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart';
 import 'auth.dart';
 import 'database.dart';
-import 'pengaturan_bayar.dart';
 import 'desain.dart';
 import 'email.dart';
+import 'firebase.dart';
 import 'produk.dart';
 import 'promo.dart';
 import 'web_statis.dart';
@@ -18,30 +18,20 @@ const header = {
   'access-control-allow-headers': 'content-type, authorization',
 };
 
-/// Menyamarkan nama: huruf pertama dan terakhir tiap kata tetap, tengahnya jadi bintang.
-String samarkanNama(String? nama) => (nama ?? '').trim().split(RegExp(r'\s+')).map((k) {
-      final h = k.runes.toList();
-      if (h.length <= 2) return k;
-      return '${String.fromCharCode(h.first)}${'*' * (h.length - 2)}${String.fromCharCode(h.last)}';
-    }).join(' ');
-
 void main() async {
   final db = await siapkanDatabase();
-  await siapkanPengaturanBayar(db);
   await siapkanFoto(db);
   await siapkanDesain(db);
   await siapkanPromo(db);
   await siapkanVerifikasi(db);
+  // Verifikasi kode email tidak dipakai lagi: aktifkan akun lama yang masih menunggu kode.
+  try {
+    await db.execute('UPDATE users SET terverifikasi = 1 WHERE terverifikasi = 0');
+  } catch (_) {}
   // Kolom pembayaran (diabaikan kalau sudah ada).
   for (final sql in [
     'ALTER TABLE pesanan ADD COLUMN metode_bayar VARCHAR(20) NULL',
     'ALTER TABLE pesanan ADD COLUMN tipe_bayar VARCHAR(10) NULL',
-    // Status bayar dipisah dari status pesanan.
-    "ALTER TABLE pesanan ADD COLUMN status_bayar VARCHAR(20) NOT NULL DEFAULT 'Belum Bayar'",
-    // Memecah status lama satu per satu (aman dijalankan berulang).
-    "UPDATE pesanan SET status_bayar = 'DP Diterima' WHERE status = 'DP Diterima'",
-    "UPDATE pesanan SET status_bayar = 'Lunas' WHERE status = 'Lunas'",
-    "UPDATE pesanan SET status = 'Dikonfirmasi' WHERE status IN ('Menunggu Pembayaran', 'DP Diterima', 'Lunas')",
   ]) {
     try {
       await db.execute(sql);
@@ -114,17 +104,21 @@ void main() async {
 
   final formatEmail = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
 
-  // Status pesanan (pengerjaan produk) dan status pembayaran dipisah.
-  const statusSah = {'Menunggu Konfirmasi', 'Dikonfirmasi', 'Sedang Dikerjakan', 'Selesai'};
-  const statusBayarSah = {'Belum Bayar', 'DP Diterima', 'Lunas'};
+  // Status pesanan yang sah (sama dengan pilihan di halaman admin).
+  const statusSah = {
+    'Menunggu Konfirmasi',
+    'Menunggu Pembayaran',
+    'DP Diterima',
+    'Lunas',
+    'Sedang Dikerjakan',
+    'Selesai',
+  };
 
   final portServer = int.parse(Platform.environment['PORT'] ?? '8080');
   await serve((Request req) async {
     if (req.method == 'OPTIONS') return Response.ok('', headers: header);
     try {
       final rute = '${req.method} ${req.url.path}';
-      final bayar = await tanganiPengaturanBayar(req, db);
-      if (bayar != null) return bayar;
 
       if (rute == 'GET api/produk') return await ambil('SELECT * FROM produk ORDER BY id');
 
@@ -147,42 +141,42 @@ void main() async {
       // ---------- AKUN ----------
       if (rute == 'POST api/register') {
         final d = await badan(req);
-        final email = '${d['email'] ?? ''}'.trim().toLowerCase();
+        // Akun bebas: email, username, atau nama apa saja (tanpa spasi). "email" tetap
+        // diterima supaya aplikasi versi lama masih bisa mendaftar.
+        final akun = '${d['akun'] ?? d['email'] ?? ''}'.trim().toLowerCase();
         final sandi = '${d['sandi'] ?? ''}';
-        if (email.isEmpty || sandi.isEmpty) {
-          return json({'pesan': 'Email dan kata sandi wajib diisi'}, 400);
+        if (akun.isEmpty || sandi.isEmpty) {
+          return json({'pesan': 'Akun dan kata sandi wajib diisi'}, 400);
         }
-        if (email.length > 190 || !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
-          return json({'pesan': 'Format email tidak valid'}, 400);
+        final adalahEmail = formatEmail.hasMatch(akun);
+        if (RegExp(r'\s').hasMatch(akun)) {
+          return json({'pesan': 'Akun tidak boleh memakai spasi'}, 400);
+        }
+        if (akun.length < 3 || akun.length > (adalahEmail ? 190 : 50)) {
+          return json({'pesan': adalahEmail ? 'Email terlalu panjang' : 'Akun 3 sampai 50 karakter'}, 400);
         }
         if (sandi.length < 6) {
           return json({'pesan': 'Kata sandi minimal 6 karakter'}, 400);
         }
+        // Batas pendaftaran dari satu alamat, supaya tidak dibanjiri akun palsu.
         if (kodeTerlaluSering(req)) {
           return json({'pesan': 'Terlalu banyak permintaan. Coba lagi beberapa menit lagi.'}, 429);
         }
         final ada = await db.execute(
-            'SELECT id, terverifikasi FROM users WHERE email = :e OR username = :u',
-            {'e': email, 'u': email});
-        if (ada.rows.isNotEmpty) {
-          final a = ada.rows.first.assoc();
-          // Akun yang sudah aktif tidak boleh didaftarkan ulang. Akun yang belum
-          // diverifikasi boleh mendaftar lagi (sandi diperbarui, kode dikirim ulang).
-          if (a['terverifikasi'] != '0') return json({'pesan': 'Email sudah terdaftar'}, 409);
-          await db.execute('UPDATE users SET password = :p WHERE id = :id',
-              {'p': hashSandi(sandi), 'id': a['id']});
-        } else {
-          // Role selalu "pelanggan": tidak pernah diambil dari data kiriman klien.
-          await db.execute(
-              "INSERT INTO users (nama, email, whatsapp, password, role, terverifikasi) "
-              "VALUES (:n, :e, '', :p, 'pelanggan', 0)",
-              {'n': email.split('@').first, 'e': email, 'p': hashSandi(sandi)});
-        }
-        final galatKirim = await kirimKode(db, email, 'daftar');
-        if (galatKirim != null) {
-          return json({'pesan': galatKirim}, galatKirim.startsWith('Tunggu') ? 429 : 503);
-        }
-        return json({'pesan': 'ok', 'verifikasi': true});
+            'SELECT id FROM users WHERE email = :e OR username = :u', {'e': akun, 'u': akun});
+        if (ada.rows.isNotEmpty) return json({'pesan': 'Akun sudah dipakai'}, 409);
+        // Role selalu "pelanggan": tidak pernah diambil dari data kiriman klien.
+        // Akun langsung aktif (terverifikasi = 1), tanpa kode.
+        final kolom = adalahEmail ? 'email' : 'username';
+        await db.execute(
+            "INSERT INTO users (nama, $kolom, whatsapp, password, role, terverifikasi) "
+            "VALUES (:n, :a, '', :p, 'pelanggan', 1)",
+            {
+              'n': adalahEmail ? akun.split('@').first : akun,
+              'a': akun,
+              'p': hashSandi(sandi),
+            });
+        return json({'pesan': 'ok'});
       }
 
       if (rute == 'POST api/login') {
@@ -214,9 +208,6 @@ void main() async {
           return json({'pesan': salah}, 401);
         }
         gagalLogin.remove(kunci);
-        if (u['terverifikasi'] == '0') {
-          return json({'pesan': 'Email belum diverifikasi.', 'verifikasi': true}, 403);
-        }
         u.remove('terverifikasi');
         final token = tokenBaru();
         await db.execute('DELETE FROM sesi WHERE dibuat < NOW() - INTERVAL 7 DAY');
@@ -226,32 +217,49 @@ void main() async {
         return json({'token': token, 'pengguna': u});
       }
 
+      // Login pelanggan lewat Firebase: aplikasi mengirim token dari Firebase, server
+      // memeriksanya lalu membuat sesi biasa. Akun dicari atau dibuat di MySQL lewat email.
+      if (rute == 'POST api/firebase-login') {
+        if (!firebaseSiap) {
+          return json({'pesan': 'Login Firebase belum aktif di server (isi FIREBASE_API_KEY dan FIREBASE_PROJECT_ID di .env).'}, 503);
+        }
+        final d = await badan(req);
+        final idToken = '${d['idToken'] ?? ''}';
+        final info = idToken.isEmpty ? null : await periksaTokenFirebase(idToken);
+        final email = '${info?['email'] ?? ''}'.trim().toLowerCase();
+        if (info == null || email.isEmpty) {
+          return json({'pesan': 'Login tidak valid. Coba masuk lagi.'}, 401);
+        }
+        if (info['emailVerified'] != true) {
+          return json({'pesan': 'Email belum diverifikasi. Buka tautan di email Anda, lalu masuk lagi.', 'verifikasi': true}, 403);
+        }
+        const kolom = 'SELECT id, nama, username, email, whatsapp, role FROM users WHERE email = :e';
+        var r = await db.execute(kolom, {'e': email});
+        if (r.rows.isEmpty) {
+          final nama = '${info['displayName'] ?? ''}'.trim();
+          // Kata sandi di MySQL diisi acak: akun Firebase tidak masuk lewat sandi lokal.
+          await db.execute(
+              "INSERT INTO users (nama, email, whatsapp, password, role, terverifikasi) "
+              "VALUES (:n, :e, '', :p, 'pelanggan', 1)",
+              {'n': nama.isEmpty ? email.split('@').first : nama, 'e': email, 'p': hashSandi(tokenBaru())});
+          r = await db.execute(kolom, {'e': email});
+        }
+        final u = Map<String, String?>.from(r.rows.first.assoc());
+        if (u['role'] == 'admin') {
+          return json({'pesan': 'Akun admin masuk lewat username dan kata sandi.'}, 403);
+        }
+        final token = tokenBaru();
+        await db.execute('DELETE FROM sesi WHERE dibuat < NOW() - INTERVAL 7 DAY');
+        await db.execute('INSERT INTO sesi (token, user_id) VALUES (:t, :i)', {'t': token, 'i': u['id']});
+        return json({'token': token, 'pengguna': u});
+      }
+
       // Data akun dari token (dipakai aplikasi untuk tetap login setelah refresh).
       if (rute == 'GET api/akun') {
         final p = await pengguna(req);
         final t = tolak(p);
         if (t != null) return t;
         return json({'pengguna': p});
-      }
-
-      // Ubah profil sendiri (nama dan WhatsApp). Email dan peran tidak bisa diubah dari sini.
-      if (rute == 'POST api/profil') {
-        final p = await pengguna(req);
-        final t = tolak(p);
-        if (t != null) return t;
-        final d = await badan(req);
-        final nama = '${d['nama'] ?? ''}'.trim();
-        final nomor = '${d['wa'] ?? ''}'.replaceAll(RegExp(r'[\s-]'), '');
-        if (nama.isEmpty || nama.length > 100) {
-          return json({'pesan': 'Nama wajib diisi (maksimal 100 karakter)'}, 400);
-        }
-        // WhatsApp boleh kosong, tapi kalau diisi harus nomor yang valid.
-        if (nomor.isNotEmpty && !RegExp(r'^(\+62|62|0)8\d{8,11}$').hasMatch(nomor)) {
-          return json({'pesan': 'Nomor WhatsApp tidak valid'}, 400);
-        }
-        await db.execute('UPDATE users SET nama = :n, whatsapp = :w WHERE id = :id',
-            {'n': nama, 'w': nomor, 'id': p!['id']});
-        return json({'pengguna': {...p, 'nama': nama, 'whatsapp': nomor}});
       }
 
       // Ganti kata sandi sendiri. Sesi di perangkat lain ikut keluar.
@@ -382,21 +390,17 @@ void main() async {
         // Total dan pilihan bayar hanya dikirim untuk pesanan milik pengguna ini.
         final r = await db.execute(
             'SELECT id, nama_pemesan, produk, detail_pesanan, tanggal, status, '
-            'status_bayar, user_id, total_harga, metode_bayar, tipe_bayar '
+            'user_id, total_harga, metode_bayar, tipe_bayar '
             'FROM pesanan ORDER BY id DESC');
         final uid = '${p!['id']}';
-        final adm = p['role'] == 'admin';
         return json(r.rows.map((b) {
           final m = Map<String, String?>.from(b.assoc());
           final milik = m['user_id'] == uid;
           m['milik'] = milik ? '1' : '0';
           if (!milik) {
-            // Nama pelanggan lain disamarkan (contoh: Budi Santoso -> B**i S******o).
-            if (!adm) m['nama_pemesan'] = samarkanNama(m['nama_pemesan']);
             m.remove('total_harga');
             m.remove('metode_bayar');
             m.remove('tipe_bayar');
-            m.remove('status_bayar');
           }
           m.remove('user_id');
           return m;
@@ -468,27 +472,11 @@ void main() async {
         final t = tolak(await pengguna(req), admin: true);
         if (t != null) return t;
         final d = await badan(req);
-        // Boleh mengirim status, status_bayar, atau keduanya.
-        final ubahStatus = d['status'] != null;
-        final ubahBayar = d['status_bayar'] != null;
-        if (!ubahStatus && !ubahBayar) {
-          return json({'pesan': 'Tidak ada yang diubah'}, 400);
-        }
-        if (ubahStatus && !statusSah.contains('${d['status']}')) {
+        if (!statusSah.contains('${d['status']}')) {
           return json({'pesan': 'Status tidak valid'}, 400);
         }
-        if (ubahBayar && !statusBayarSah.contains('${d['status_bayar']}')) {
-          return json({'pesan': 'Status pembayaran tidak valid'}, 400);
-        }
-        await db.execute(
-            'UPDATE pesanan SET '
-            '${[if (ubahStatus) 'status = :status', if (ubahBayar) 'status_bayar = :bayar'].join(', ')} '
-            'WHERE id = :id',
-            {
-              if (ubahStatus) 'status': d['status'],
-              if (ubahBayar) 'bayar': d['status_bayar'],
-              'id': d['id'],
-            });
+        await db.execute('UPDATE pesanan SET status = :status WHERE id = :id',
+            {'status': d['status'], 'id': d['id']});
         return json({'pesan': 'ok'});
       }
 
@@ -505,12 +493,9 @@ void main() async {
           return json({'pesan': 'Metode atau jenis pembayaran tidak valid'}, 400);
         }
         final cek = await db.execute(
-            'SELECT status, status_bayar FROM pesanan WHERE id = :id AND user_id = :uid',
+            'SELECT status FROM pesanan WHERE id = :id AND user_id = :uid',
             {'id': d['id'], 'uid': p!['id']});
-        final bisaBayar = cek.rows.isNotEmpty &&
-            const {'Dikonfirmasi', 'Sedang Dikerjakan'}.contains(cek.rows.first.colAt(0)) &&
-            cek.rows.first.colAt(1) == 'Belum Bayar';
-        if (!bisaBayar) {
+        if (cek.rows.isEmpty || cek.rows.first.colAt(0) != 'Menunggu Pembayaran') {
           return json({'pesan': 'Pesanan ini belum bisa dibayar. Tunggu konfirmasi admin.'}, 400);
         }
         await db.execute('UPDATE pesanan SET metode_bayar = :m, tipe_bayar = :t WHERE id = :id',
