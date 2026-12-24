@@ -6,6 +6,7 @@ import 'auth.dart';
 import 'database.dart';
 import 'desain.dart';
 import 'email.dart';
+import 'pengaturan_bayar.dart';
 import 'produk.dart';
 import 'promo.dart';
 import 'web_statis.dart';
@@ -22,6 +23,7 @@ void main() async {
   await siapkanFoto(db);
   await siapkanDesain(db);
   await siapkanPromo(db);
+  await siapkanPengaturanBayar(db);
   await siapkanVerifikasi(db);
   // Verifikasi kode email tidak dipakai lagi: aktifkan akun lama yang masih menunggu kode.
   try {
@@ -36,6 +38,16 @@ void main() async {
       await db.execute(sql);
     } catch (_) {}
   }
+
+  // Status pembayaran dipisah dari status pesanan. Kalau kolom baru dibuat, pesanan lama
+  // dipindahkan ke status yang baru (kalau kolom sudah ada, bagian ini dilewati).
+  try {
+    await db.execute("ALTER TABLE pesanan ADD COLUMN status_bayar VARCHAR(20) NOT NULL DEFAULT 'Belum Bayar'");
+    await db.execute(
+        "UPDATE pesanan SET status_bayar = 'DP Diterima', status = 'Dikonfirmasi' WHERE status = 'DP Diterima'");
+    await db.execute("UPDATE pesanan SET status_bayar = 'Lunas', status = 'Dikonfirmasi' WHERE status = 'Lunas'");
+    await db.execute("UPDATE pesanan SET status = 'Dikonfirmasi' WHERE status = 'Menunggu Pembayaran'");
+  } catch (_) {}
 
   Response json(Object data, [int kode = 200]) =>
       Response(kode, body: jsonEncode(data), headers: header);
@@ -106,12 +118,11 @@ void main() async {
   // Status pesanan yang sah (sama dengan pilihan di halaman admin).
   const statusSah = {
     'Menunggu Konfirmasi',
-    'Menunggu Pembayaran',
-    'DP Diterima',
-    'Lunas',
+    'Dikonfirmasi',
     'Sedang Dikerjakan',
     'Selesai',
   };
+  const statusBayarSah = {'Belum Bayar', 'DP Diterima', 'Lunas'};
 
   final portServer = int.parse(Platform.environment['PORT'] ?? '8080');
   await serve((Request req) async {
@@ -128,6 +139,10 @@ void main() async {
       // Popup promo di beranda (lihat promo.dart)
       final dariPromo = await rutePromo(req, db, header, () => pengguna(req));
       if (dariPromo != null) return dariPromo;
+
+      // Pengaturan pembayaran: rekening, QRIS, besar DP (lihat pengaturan_bayar.dart)
+      final dariBayar = await tanganiPengaturanBayar(req, db);
+      if (dariBayar != null) return dariBayar;
 
       // Foto dan kelola produk (lihat produk.dart)
       final dariProduk = await ruteProduk(req, db, header, () => pengguna(req));
@@ -407,7 +422,7 @@ void main() async {
         // Total dan pilihan bayar hanya dikirim untuk pesanan milik pengguna ini.
         final r = await db.execute(
             'SELECT id, nama_pemesan, produk, detail_pesanan, tanggal, status, '
-            'user_id, total_harga, metode_bayar, tipe_bayar '
+            'user_id, total_harga, metode_bayar, tipe_bayar, status_bayar '
             'FROM pesanan ORDER BY id DESC');
         final uid = '${p!['id']}';
         return json(r.rows.map((b) {
@@ -418,6 +433,7 @@ void main() async {
             m.remove('total_harga');
             m.remove('metode_bayar');
             m.remove('tipe_bayar');
+            m.remove('status_bayar');
           }
           m.remove('user_id');
           return m;
@@ -489,11 +505,20 @@ void main() async {
         final t = tolak(await pengguna(req), admin: true);
         if (t != null) return t;
         final d = await badan(req);
-        if (!statusSah.contains('${d['status']}')) {
+        final status = d['status'], statusBayar = d['status_bayar'];
+        if (status == null && statusBayar == null) return json({'pesan': 'Tidak ada yang diubah'}, 400);
+        if (status != null && !statusSah.contains('$status')) {
           return json({'pesan': 'Status tidak valid'}, 400);
         }
-        await db.execute('UPDATE pesanan SET status = :status WHERE id = :id',
-            {'status': d['status'], 'id': d['id']});
+        if (statusBayar != null && !statusBayarSah.contains('$statusBayar')) {
+          return json({'pesan': 'Status pembayaran tidak valid'}, 400);
+        }
+        if (status != null) {
+          await db.execute('UPDATE pesanan SET status = :s WHERE id = :id', {'s': status, 'id': d['id']});
+        }
+        if (statusBayar != null) {
+          await db.execute('UPDATE pesanan SET status_bayar = :s WHERE id = :id', {'s': statusBayar, 'id': d['id']});
+        }
         return json({'pesan': 'ok'});
       }
 
@@ -510,9 +535,13 @@ void main() async {
           return json({'pesan': 'Metode atau jenis pembayaran tidak valid'}, 400);
         }
         final cek = await db.execute(
-            'SELECT status FROM pesanan WHERE id = :id AND user_id = :uid',
+            'SELECT status, status_bayar FROM pesanan WHERE id = :id AND user_id = :uid',
             {'id': d['id'], 'uid': p!['id']});
-        if (cek.rows.isEmpty || cek.rows.first.colAt(0) != 'Menunggu Pembayaran') {
+        final stPesanan = cek.rows.isEmpty ? '' : '${cek.rows.first.colAt(0)}';
+        final stBayar = cek.rows.isEmpty ? '' : '${cek.rows.first.colAt(1) ?? 'Belum Bayar'}';
+        if (cek.rows.isEmpty ||
+            !(stPesanan == 'Dikonfirmasi' || stPesanan == 'Sedang Dikerjakan') ||
+            stBayar != 'Belum Bayar') {
           return json({'pesan': 'Pesanan ini belum bisa dibayar. Tunggu konfirmasi admin.'}, 400);
         }
         await db.execute('UPDATE pesanan SET metode_bayar = :m, tipe_bayar = :t WHERE id = :id',

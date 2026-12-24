@@ -13,10 +13,7 @@ class LoginPage extends StatefulWidget {
 class _LoginState extends State<LoginPage> {
   static final _email = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
 
-  final nama = TextEditingController(),
-      akun = TextEditingController(),
-      sandi = TextEditingController(),
-      ulang = TextEditingController();
+  final akun = TextEditingController(), sandi = TextEditingController(), ulang = TextEditingController();
   var daftar = false, sibuk = false, lihat = false;
   String? galat, berhasil;
   String? tokenTertunda; // token Firebase untuk kirim ulang tautan verifikasi
@@ -24,53 +21,27 @@ class _LoginState extends State<LoginPage> {
 
   @override
   void dispose() {
-    for (final c in [nama, akun, sandi, ulang]) {
+    for (final c in [akun, sandi, ulang]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  InputDecoration dekor(String petunjuk, IconData ikon, {Widget? akhir}) {
-    OutlineInputBorder garisKotak(Color warna, [double tebal = 1]) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: warna, width: tebal));
-    return InputDecoration(
-      hintText: petunjuk,
-      hintStyle: gaya(13, abu),
-      prefixIcon: Icon(ikon, size: 18, color: indigo),
-      suffixIcon: akhir,
-      filled: true,
-      fillColor: Colors.white,
-      contentPadding: const EdgeInsets.symmetric(vertical: 15, horizontal: 12),
-      border: garisKotak(garis),
-      enabledBorder: garisKotak(garis),
-      focusedBorder: garisKotak(indigo, 1.6),
-    );
-  }
-
-  Widget lab(String teks, Widget isi) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(teks, style: gaya(11, indigo, FontWeight.w800).copyWith(letterSpacing: 0.6)),
-        const SizedBox(height: 6),
-        isi,
-      ]);
-
-  Widget kolom(TextEditingController c, String petunjuk, IconData ikon,
-          {bool rahasia = false, TextInputType? jenis}) =>
+  Widget input(TextEditingController c, String petunjuk, {bool rahasia = false, TextInputType? jenis}) =>
       TextField(
         controller: c,
         obscureText: rahasia && !lihat,
         keyboardType: jenis,
-        style: gaya(13, gelap),
+        style: gaya(13, Colors.white),
         onSubmitted: (_) => kirim(),
-        decoration: dekor(
-          petunjuk,
-          ikon,
-          akhir: rahasia
-              ? IconButton(
+        decoration: rahasia
+            ? isian(petunjuk).copyWith(
+                suffixIcon: IconButton(
                   icon: Icon(lihat ? Icons.visibility_off : Icons.visibility, size: 18, color: abu),
                   onPressed: () => setState(() => lihat = !lihat),
-                )
-              : null,
-        ),
+                ),
+              )
+            : isian(petunjuk),
       );
 
   void ganti(bool modeDaftar) => setState(() {
@@ -88,10 +59,8 @@ class _LoginState extends State<LoginPage> {
     final a = akun.text.trim();
     String? pesan;
     if (daftar) {
-      if (nama.text.trim().isEmpty) {
-        pesan = 'Nama lengkap wajib diisi.';
-      } else if (a.isEmpty) {
-        pesan = 'Email wajib diisi.';
+      if (a.isEmpty || sandi.text.isEmpty) {
+        pesan = 'Email dan kata sandi wajib diisi.';
       } else if (firebaseAktif && !_email.hasMatch(a)) {
         pesan = 'Format email tidak valid.';
       } else if (!firebaseAktif && (a.length < 3 || a.length > 50 || a.contains(RegExp(r'\s')))) {
@@ -116,11 +85,11 @@ class _LoginState extends State<LoginPage> {
       if (daftar) {
         if (firebaseAktif) {
           // Firebase membuat akun dan mengirim tautan verifikasi ke email.
-          await FirebaseAuth.daftar(nama.text.trim(), a.toLowerCase(), sandi.text);
+          // Nama tampilan diambil dari bagian email sebelum tanda @.
+          await FirebaseAuth.daftar(a.split('@').first, a.toLowerCase(), sandi.text);
           if (!mounted) return;
           await dialogBerhasil(a);
           if (!mounted) return;
-          nama.clear();
           ganti(false);
         } else {
           // Tanpa Firebase: akun bebas dan langsung aktif.
@@ -227,7 +196,10 @@ class _LoginState extends State<LoginPage> {
               controller: c,
               keyboardType: TextInputType.emailAddress,
               style: gaya(13, gelap),
-              decoration: dekor('contoh@email.com', Icons.alternate_email)),
+              decoration: const InputDecoration(
+                  hintText: 'contoh@email.com',
+                  prefixIcon: Icon(Icons.alternate_email, size: 18),
+                  border: OutlineInputBorder())),
         ]),
         actions: [
           TextButton(
@@ -267,12 +239,9 @@ class _LoginState extends State<LoginPage> {
 
   Widget pesanBox(String teks, Color warna, {Widget? aksi}) => Container(
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-            color: warna.withAlpha(25),
-            border: Border.all(color: warna),
-            borderRadius: BorderRadius.circular(10)),
+        decoration: kotak(warna.withAlpha(40), warna, 8),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(teks, style: gaya(12, gelap, FontWeight.w600)),
+          Text(teks, style: gaya(12, Colors.white, FontWeight.w600)),
           if (aksi != null) aksi,
         ]),
       );
@@ -281,21 +250,20 @@ class _LoginState extends State<LoginPage> {
   Widget build(BuildContext context) {
     final form = Container(
       constraints: const BoxConstraints(maxWidth: 400),
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 24, offset: Offset(0, 10))],
-      ),
+      padding: const EdgeInsets.all(28),
+      decoration: kotak(const Color(0x1AFFFFFF), const Color(0x33FFFFFF), 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 14, children: [
         Center(
           child: ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: Image.asset('assets/images/logo_BU.jpeg', width: 60, height: 60, fit: BoxFit.cover)),
+              child: Image.asset('assets/images/logo_BU.jpeg', width: 64, height: 64, fit: BoxFit.cover)),
         ),
-        Text('BINTANG UTAMA', textAlign: TextAlign.center, style: gaya(19, indigoTua, FontWeight.w800)),
-        Text(daftar ? 'Buat akun baru untuk mulai memesan' : 'Masuk ke akun Anda',
-            textAlign: TextAlign.center, style: gaya(13, slate, FontWeight.w600)),
+        Text('BINTANG UTAMA', textAlign: TextAlign.center, style: gaya(20, Colors.white, FontWeight.w800)),
+        Text('PERCETAKAN & BENGKEL LAS',
+            textAlign: TextAlign.center, style: gaya(10, kuningMuda, FontWeight.w700)),
+        const SizedBox(height: 6),
+        Text(daftar ? 'Buat Akun Baru' : 'Masuk ke Akun Anda',
+            textAlign: TextAlign.center, style: gaya(16, Colors.white, FontWeight.w700)),
         if (berhasil != null) pesanBox(berhasil!, const Color(0xFF10B981)),
         if (galat != null)
           pesanBox(galat!, const Color(0xFFEF4444),
@@ -305,57 +273,39 @@ class _LoginState extends State<LoginPage> {
                       child: InkWell(
                         onTap: kirimUlangVerifikasi,
                         child: Text('Kirim ulang tautan verifikasi',
-                            style: gaya(12, indigo, FontWeight.w800)
+                            style: gaya(12, kuningMuda, FontWeight.w800)
                                 .copyWith(decoration: TextDecoration.underline)),
                       ),
                     )
                   : null),
-        if (daftar) lab('NAMA LENGKAP', kolom(nama, 'Masukkan nama lengkap', Icons.person_outline)),
-        lab(daftar ? 'EMAIL' : 'EMAIL / USERNAME',
-            kolom(akun, daftar ? 'contoh@email.com' : 'Email atau username',
-                daftar ? Icons.alternate_email : Icons.person_outline,
-                jenis: TextInputType.emailAddress)),
-        lab('PASSWORD',
-            kolom(sandi, daftar ? 'Minimal 6 karakter' : 'Kata sandi', Icons.lock_outline, rahasia: true)),
-        if (daftar)
-          lab('KONFIRMASI PASSWORD', kolom(ulang, 'Ulangi password', Icons.lock_outline, rahasia: true)),
+        label(daftar ? 'Email' : 'Email / Username',
+            input(akun, daftar ? 'nama@email.com' : 'Email atau username', jenis: TextInputType.emailAddress)),
+        label('Kata Sandi', input(sandi, daftar ? 'Minimal 6 karakter' : 'Kata sandi', rahasia: true)),
+        if (daftar) label('Ulangi Kata Sandi', input(ulang, 'Ketik ulang kata sandi', rahasia: true)),
         if (!daftar)
           Align(
             alignment: Alignment.centerRight,
             child: InkWell(
               onTap: lupaSandi,
               child: Text('Lupa kata sandi?',
-                  style: gaya(12, indigo, FontWeight.w700).copyWith(decoration: TextDecoration.underline)),
+                  style: gaya(12, kuningMuda, FontWeight.w700).copyWith(decoration: TextDecoration.underline)),
             ),
           ),
-        const SizedBox(height: 2),
-        tombol(sibuk ? 'Memproses...' : (daftar ? 'Daftar sekarang' : 'Masuk'), kirim,
-            ikon: daftar ? Icons.person_add_alt_1 : Icons.login, latar: indigo, warna: Colors.white),
-        Row(children: [
-          const Expanded(child: Divider()),
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text('atau', style: gaya(11, abu))),
-          const Expanded(child: Divider()),
-        ]),
+        const SizedBox(height: 4),
+        tombol(sibuk ? 'Memproses...' : (daftar ? 'Daftar' : 'Masuk'), kirim,
+            ikon: daftar ? Icons.person_add : Icons.login),
         Wrap(
           alignment: WrapAlignment.center,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(daftar ? 'Sudah punya akun? ' : 'Belum punya akun? ', style: gaya(12, slate)),
+            Text(daftar ? 'Sudah punya akun? ' : 'Belum punya akun? ', style: gaya(12, const Color(0xFFCBD5E1))),
             InkWell(
               onTap: () => ganti(!daftar),
-              child: Text(daftar ? 'Masuk di sini' : 'Daftar di sini',
-                  style: gaya(12, indigo, FontWeight.w800).copyWith(decoration: TextDecoration.underline)),
+              child: Text(daftar ? 'Masuk' : 'Daftar',
+                  style: gaya(12, kuningMuda, FontWeight.w800).copyWith(decoration: TextDecoration.underline)),
             ),
           ],
         ),
-        if (firebaseAktif) ...[
-          const Divider(),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            const Icon(Icons.lock_outline, size: 13, color: abu),
-            const SizedBox(width: 6),
-            Text('Data kamu dilindungi Firebase Authentication', style: gaya(10, abu)),
-          ]),
-        ],
       ]),
     );
 

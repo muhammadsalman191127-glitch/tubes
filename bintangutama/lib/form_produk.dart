@@ -120,17 +120,33 @@ class _FormProdukState extends State<FormProduk> {
                     ? Image.memory(fotoBaru!, fit: BoxFit.contain)
                     : widget.produk != null
                         ? gambar(widget.produk!.gambar, fit: BoxFit.contain)
-                        : Center(child: Text('Belum ada foto', style: gaya(12, abu))),
+                        : InkWell(
+                            onTap: sibuk ? null : pilih,
+                            child: Center(
+                                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                              const Icon(Icons.add_photo_alternate_outlined, size: 42, color: indigo),
+                              const SizedBox(height: 6),
+                              Text('Tambah foto', style: gaya(14, indigo, FontWeight.w700)),
+                            ])),
+                          ),
               ),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                OutlinedButton.icon(
-                    onPressed: sibuk ? null : pilih,
-                    icon: const Icon(Icons.upload, size: 18),
-                    label: const Text('Pilih Foto')),
-                if (kIsWeb) OutlinedButton.icon(
-                    onPressed: sibuk ? null : tempel,
-                    icon: const Icon(Icons.content_paste, size: 18),
-                    label: const Text('Tempel Foto')),
+              // Tombol foto: tiga ubin sama lebar, rapi dan berikon (sama seperti Atur Popup Promo).
+              Row(spacing: 8, children: [
+                Expanded(
+                    child: _AksiFoto(
+                        ikon: Icons.add_photo_alternate_outlined,
+                        teks: fotoBaru != null || widget.produk != null ? 'Ganti' : 'Pilih Foto',
+                        aksi: sibuk ? null : pilih)),
+                if (kIsWeb)
+                  Expanded(
+                      child: _AksiFoto(
+                          ikon: Icons.content_paste_go_outlined, teks: 'Tempel', aksi: sibuk ? null : tempel)),
+                Expanded(
+                    child: _AksiFoto(
+                        ikon: Icons.delete_outline,
+                        teks: 'Hapus',
+                        warna: const Color(0xFFDC2626),
+                        aksi: sibuk || fotoBaru == null ? null : () => setState(() => fotoBaru = null))),
               ]),
               DropdownButtonFormField<String>(
                 initialValue: kategori,
@@ -151,4 +167,30 @@ class _FormProdukState extends State<FormProduk> {
           FilledButton(onPressed: sibuk ? null : simpan, child: Text(sibuk ? 'Menyimpan...' : 'Simpan')),
         ],
       );
+}
+
+/// Ubin tombol foto: ikon di atas, tulisan di bawah.
+class _AksiFoto extends StatelessWidget {
+  const _AksiFoto({required this.ikon, required this.teks, required this.aksi, this.warna = indigo});
+  final IconData ikon;
+  final String teks;
+  final VoidCallback? aksi;
+  final Color warna;
+  @override
+  Widget build(BuildContext context) {
+    final c = aksi == null ? const Color(0xFF94A3B8) : warna;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: aksi,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: kotak(Colors.white, aksi == null ? garis : c.withAlpha(110), 12),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(ikon, size: 22, color: c),
+          const SizedBox(height: 4),
+          Text(teks, style: gaya(12, c, FontWeight.w700)),
+        ]),
+      ),
+    );
+  }
 }

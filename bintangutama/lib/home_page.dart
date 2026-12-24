@@ -8,13 +8,15 @@ import 'hero.dart';
 import 'jam_buka.dart';
 import 'kalkulator.dart';
 import 'login_page.dart';
+import 'pengaturan_bayar.dart';
 import 'pesanan_saya.dart';
 import 'promo.dart';
-import 'katalog.dart';
+import 'katalog_geser.dart';
 import 'lokasi.dart';
 import 'tema.dart';
 
-// Popup promo hanya muncul sekali setiap web dibuka.
+// Popup promo besar muncul sekali setiap web dibuka (sebelum login). Popup kecil di pojok baru
+// muncul setelah popup besar itu ditutup.
 var _promoSudahTampil = false;
 
 class HomePage extends StatefulWidget {
@@ -27,7 +29,9 @@ class HomePage extends StatefulWidget {
 class _HomeState extends State<HomePage> {
   final katalog = GlobalKey(), kalkulator = GlobalKey(), lokasi = GlobalKey();
   var admin = false;
-  var lihatWeb = false; // admin sedang melihat tampilan pelanggan
+  // true = admin melihat beranda biasa (bawaan setelah login). Mode Admin (tab Pesanan/Produk/Promo)
+  // hanya dibuka lewat menu akun > "Buka Mode Admin".
+  var lihatWeb = true;
   var tabAdmin = 0; // 0 pesanan, 1 produk (mode admin)
   var bagian = 0; // bagian halaman yang sedang tampil: 0 beranda, 1 katalog, 2 kalkulator, 3 lokasi
   final gulir = ScrollController();
@@ -36,20 +40,19 @@ class _HomeState extends State<HomePage> {
   bool get modeAdmin => Sesi.masuk && Sesi.kini?.admin == true && !lihatWeb;
 
   Promo? promo; // popup yang sedang berlaku (null kalau tidak ada)
+  var miniTampil = false; // true setelah popup besar pertama ditutup
   var miniDitutup = false;
-  var _sudahMasuk = Sesi.masuk;
+
 
   @override
   void initState() {
     super.initState();
-    Sesi.berubah.addListener(_sesiBerubah);
     gulir.addListener(_sinkronBagian);
     WidgetsBinding.instance.addPostFrameCallback((_) => bukaPromoAwal());
   }
 
   @override
   void dispose() {
-    Sesi.berubah.removeListener(_sesiBerubah);
     gulir.removeListener(_sinkronBagian);
     gulir.dispose();
     super.dispose();
@@ -63,36 +66,14 @@ class _HomeState extends State<HomePage> {
     return berlaku;
   }
 
-  // Popup besar muncul saat web dibuka (sebelum login).
+  // Popup besar muncul saat web dibuka (sebelum login). Setelah ditutup, popup kecil muncul.
   Future<void> bukaPromoAwal() async {
     if (_promoSudahTampil) return;
     _promoSudahTampil = true;
     final p = await segarkanPromo();
     if (!mounted || p == null) return;
     await tampilkanPromo(context, p, aksi: aksiPromo);
-  }
-
-  // Setelah login: popup kecil muncul lagi, dan popup besar tampil untuk pelanggan
-  // (admin tidak perlu, karena admin yang mengaturnya).
-  void _sesiBerubah() {
-    final baruMasuk = Sesi.masuk && !_sudahMasuk;
-    _sudahMasuk = Sesi.masuk;
-    if (!baruMasuk) return;
-    setState(() => miniDitutup = false);
-    if (Sesi.kini?.admin != true) _tampilSetelahLogin();
-  }
-
-  Future<void> _tampilSetelahLogin() async {
-    // Tunggu sampai halaman login benar-benar tertutup (maksimal sekitar 6 detik).
-    for (var i = 0; i < 20; i++) {
-      await Future.delayed(const Duration(milliseconds: 300));
-      if (!mounted) return;
-      if (ModalRoute.of(context)?.isCurrent == true) break;
-      if (i == 19) return;
-    }
-    final p = await segarkanPromo();
-    if (!mounted || p == null) return;
-    await tampilkanPromo(context, p, aksi: aksiPromo);
+    if (mounted) setState(() => miniTampil = true);
   }
 
   // Tujuan tombol popup sesuai pilihan admin.
@@ -188,6 +169,8 @@ class _HomeState extends State<HomePage> {
       setState(() => admin = true);
     } else if (v == 'promo') {
       aturPromo();
+    } else if (v == 'bayar') {
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PengaturanBayarPage()));
     } else if (v == 'webmaster') {
       launchUrl(Uri.parse('https://www.bintangutama.bangkawebmaster.com/login/'));
     } else if (v == 'sandi') {
@@ -202,7 +185,7 @@ class _HomeState extends State<HomePage> {
     } else if (v == 'keluar') {
       setState(() {
         admin = false;
-        lihatWeb = false;
+        lihatWeb = true; // login berikutnya kembali ke beranda biasa
         tabAdmin = 0;
       });
       widget.keluar();
@@ -231,8 +214,7 @@ class _HomeState extends State<HomePage> {
         butirMenu('sandi', Icons.lock_outline, 'Ganti Kata Sandi'),
         if (isAdmin) ...[
           butirMenu('atursandi', Icons.vpn_key, 'Atur Ulang Sandi Pelanggan'),
-          butirMenu('lihatweb', lihatWeb ? Icons.admin_panel_settings : Icons.visibility,
-              lihatWeb ? 'Kembali ke Mode Admin' : 'Lihat Tampilan Pelanggan'),
+          butirMenu('bayar', Icons.payments_outlined, 'Atur Pembayaran'),
           butirMenu('promo', Icons.campaign, 'Atur Popup Promo'),
           butirMenu('webmaster', Icons.open_in_new, 'Login Webmaster'),
           const PopupMenuDivider(),
@@ -338,7 +320,8 @@ class _HomeState extends State<HomePage> {
           const Divider(height: 1),
           baris(Icons.lock_outline, 'Ganti Kata Sandi', 'sandi'),
           baris(Icons.vpn_key, 'Atur Ulang Sandi Pelanggan', 'atursandi'),
-          baris(Icons.visibility, 'Lihat Tampilan Pelanggan', 'lihatweb'),
+          baris(Icons.payments_outlined, 'Atur Pembayaran', 'bayar'),
+          baris(Icons.campaign, 'Atur Popup Promo', 'promo'),
           baris(Icons.open_in_new, 'Login Webmaster', 'webmaster'),
           baris(Icons.logout, 'Keluar', 'keluar'),
         ]),
@@ -400,7 +383,7 @@ class _HomeState extends State<HomePage> {
           child: modeAdmin
               ? (tabAdmin == 0
                   ? DashboardPage(kembali: () => pilihAkun('lihatweb'))
-                  : SingleChildScrollView(child: Katalog(key: katalog)))
+                  : SingleChildScrollView(child: KatalogGeser(key: katalog)))
               : admin && Sesi.masuk
               ? (Sesi.kini?.admin == true
                   ? DashboardPage(kembali: () => ke(null))
@@ -409,7 +392,7 @@ class _HomeState extends State<HomePage> {
                   controller: gulir,
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     HeroSection(lihatKatalog: () => ke(katalog)),
-                    Katalog(key: katalog),
+                    KatalogGeser(key: katalog),
                     Kalkulator(key: kalkulator, konsultasi: () => ke(lokasi)),
                     Lokasi(key: lokasi),
                   ]),
@@ -417,9 +400,9 @@ class _HomeState extends State<HomePage> {
         ),
       ]),
       ),
-        // Popup kecil di pojok kanan bawah. Diklik untuk membuka popup besar.
-        // Tampil juga untuk pelanggan yang sudah login (tidak di dasbor admin).
-        if (promo != null && !miniDitutup && !modeAdmin && !(admin && Sesi.kini?.admin == true))
+        // Popup kecil di pojok kanan bawah. Baru muncul setelah popup besar pertama ditutup.
+        // Diklik untuk membuka popup besar lagi.
+        if (promo != null && miniTampil && !miniDitutup && !modeAdmin && !(admin && Sesi.kini?.admin == true))
           Positioned(
             right: 16,
             bottom: 16,
