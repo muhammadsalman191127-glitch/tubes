@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'auth.dart';
+import 'firebase_rest.dart';
 import 'tema.dart';
-import 'verifikasi_email.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key, required this.sukses, this.bisaKembali = false});
@@ -12,42 +12,74 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginState extends State<LoginPage> {
-  final akun = TextEditingController(), sandi = TextEditingController(), ulang = TextEditingController();
+  static final _email = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+
+  final nama = TextEditingController(),
+      akun = TextEditingController(),
+      sandi = TextEditingController(),
+      ulang = TextEditingController();
   var daftar = false, sibuk = false, lihat = false;
   String? galat, berhasil;
-
-  static final _email = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+  String? tokenTertunda; // token Firebase untuk kirim ulang tautan verifikasi
+  var perluVerifikasi = false;
 
   @override
   void dispose() {
-    for (final c in [akun, sandi, ulang]) {
+    for (final c in [nama, akun, sandi, ulang]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  Widget input(TextEditingController c, String petunjuk,
+  InputDecoration dekor(String petunjuk, IconData ikon, {Widget? akhir}) {
+    OutlineInputBorder garisKotak(Color warna, [double tebal = 1]) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: warna, width: tebal));
+    return InputDecoration(
+      hintText: petunjuk,
+      hintStyle: gaya(13, abu),
+      prefixIcon: Icon(ikon, size: 18, color: indigo),
+      suffixIcon: akhir,
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(vertical: 15, horizontal: 12),
+      border: garisKotak(garis),
+      enabledBorder: garisKotak(garis),
+      focusedBorder: garisKotak(indigo, 1.6),
+    );
+  }
+
+  Widget lab(String teks, Widget isi) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(teks, style: gaya(11, indigo, FontWeight.w800).copyWith(letterSpacing: 0.6)),
+        const SizedBox(height: 6),
+        isi,
+      ]);
+
+  Widget kolom(TextEditingController c, String petunjuk, IconData ikon,
           {bool rahasia = false, TextInputType? jenis}) =>
       TextField(
         controller: c,
         obscureText: rahasia && !lihat,
         keyboardType: jenis,
-        style: gaya(13, Colors.white),
+        style: gaya(13, gelap),
         onSubmitted: (_) => kirim(),
-        decoration: rahasia
-            ? isian(petunjuk).copyWith(
-                suffixIcon: IconButton(
+        decoration: dekor(
+          petunjuk,
+          ikon,
+          akhir: rahasia
+              ? IconButton(
                   icon: Icon(lihat ? Icons.visibility_off : Icons.visibility, size: 18, color: abu),
                   onPressed: () => setState(() => lihat = !lihat),
-                ),
-              )
-            : isian(petunjuk),
+                )
+              : null,
+        ),
       );
 
   void ganti(bool modeDaftar) => setState(() {
         daftar = modeDaftar;
         galat = null;
         berhasil = null;
+        perluVerifikasi = false;
+        tokenTertunda = null;
         sandi.clear();
         ulang.clear();
       });
@@ -56,16 +88,22 @@ class _LoginState extends State<LoginPage> {
     if (sibuk) return;
     final a = akun.text.trim();
     String? pesan;
-    if (a.isEmpty || sandi.text.isEmpty) {
-      pesan = daftar ? 'Email dan kata sandi wajib diisi.' : 'Email/username dan kata sandi wajib diisi.';
-    } else if (daftar) {
-      if (!_email.hasMatch(a)) {
+    if (daftar) {
+      if (nama.text.trim().isEmpty) {
+        pesan = 'Nama lengkap wajib diisi.';
+      } else if (a.isEmpty) {
+        pesan = 'Email wajib diisi.';
+      } else if (firebaseAktif && !_email.hasMatch(a)) {
         pesan = 'Format email tidak valid.';
+      } else if (!firebaseAktif && (a.length < 3 || a.length > 50 || a.contains(RegExp(r'\s')))) {
+        pesan = 'Akun 3 sampai 50 karakter, tanpa spasi.';
       } else if (sandi.text.length < 6) {
         pesan = 'Kata sandi minimal 6 karakter.';
       } else if (sandi.text != ulang.text) {
         pesan = 'Konfirmasi kata sandi tidak sama.';
       }
+    } else if (a.isEmpty || sandi.text.isEmpty) {
+      pesan = 'Email/username dan kata sandi wajib diisi.';
     }
     if (pesan != null) return setState(() => galat = pesan);
 
@@ -73,124 +111,252 @@ class _LoginState extends State<LoginPage> {
       sibuk = true;
       galat = null;
       berhasil = null;
+      perluVerifikasi = false;
     });
     try {
       if (daftar) {
-        final perluKode = await Auth.daftar(email: a, sandi: sandi.text);
-        if (!mounted) return;
-        if (!perluKode) {
-          // Tanpa verifikasi kode: akun langsung aktif, pelanggan langsung masuk.
+        if (firebaseAktif) {
+          // Firebase membuat akun dan mengirim tautan verifikasi ke email.
+          await FirebaseAuth.daftar(nama.text.trim(), a.toLowerCase(), sandi.text);
+          if (!mounted) return;
+          await dialogBerhasil(a);
+          if (!mounted) return;
+          nama.clear();
+          ganti(false);
+        } else {
+          // Tanpa Firebase: akun bebas dan langsung aktif.
+          await Auth.daftar(akun: a, sandi: sandi.text);
           await Auth.masuk(a, sandi.text);
           widget.sukses();
-          return;
         }
-        // Verifikasi aktif: pelanggan memasukkan kode yang dikirim ke emailnya.
-        final ok = await bukaVerifikasi(context, a);
-        if (!mounted) return;
-        setState(() {
-          daftar = false;
-          sibuk = false;
-          sandi.clear();
-          ulang.clear();
-          berhasil = ok
-              ? 'Email terverifikasi. Silakan masuk dengan email dan kata sandi Anda.'
-              : 'Pendaftaran tersimpan. Verifikasi emailnya saat masuk.';
-        });
       } else {
+        if (firebaseAktif && _email.hasMatch(a)) {
+          String? idToken;
+          try {
+            idToken = await FirebaseAuth.masuk(a.toLowerCase(), sandi.text);
+          } on FirebaseGalat catch (e) {
+            if (!e.salahLogin) rethrow; // salah sandi: coba akun lama di bawah
+          }
+          if (idToken != null) {
+            tokenTertunda = idToken;
+            await Auth.masukFirebase(idToken);
+            widget.sukses();
+            return;
+          }
+        }
+        // Admin (username) dan akun lama masuk lewat server.
         await Auth.masuk(a, sandi.text);
         widget.sukses();
       }
+    } on FirebaseGalat catch (e) {
+      tampilGalat(e.pesan);
     } on AuthGalat catch (e) {
-      // Sandi benar tapi email belum diverifikasi: kirim kode baru dan minta kodenya.
-      if (e.perluVerifikasi && mounted) {
-        try {
-          await Auth.kirimKode(a, 'daftar');
-        } catch (_) {}
-        if (!mounted) return;
-        final ok = await bukaVerifikasi(context, a);
-        if (!mounted) return;
-        setState(() {
-          sibuk = false;
-          berhasil = ok ? 'Email terverifikasi. Silakan masuk lagi.' : null;
-          galat = ok ? null : 'Email belum diverifikasi.';
-        });
-        return;
-      }
-      if (mounted) {
-        setState(() {
-          galat = e.pesan;
-          sibuk = false;
-        });
-      }
+      tampilGalat(e.pesan, verifikasi: e.perluVerifikasi);
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          galat = 'Tidak bisa terhubung ke server. Pastikan server Dart sudah berjalan.';
-          sibuk = false;
-        });
-      }
+      tampilGalat('Tidak bisa terhubung. Periksa internet dan pastikan server Dart sudah berjalan.');
     }
   }
 
-  // Lupa kata sandi: kode dikirim ke email (ada pilihan hubungi admin kalau kode tidak masuk).
-  void lupaSandi() => bukaLupaSandi(context, akun.text.trim());
+  void tampilGalat(String pesan, {bool verifikasi = false}) {
+    if (!mounted) return;
+    setState(() {
+      galat = pesan;
+      perluVerifikasi = verifikasi && tokenTertunda != null;
+      sibuk = false;
+    });
+  }
 
-  Widget pesanBox(String teks, Color warna) => Container(
+  Future<void> kirimUlangVerifikasi() async {
+    final token = tokenTertunda;
+    if (token == null || sibuk) return;
+    setState(() => sibuk = true);
+    try {
+      await FirebaseAuth.kirimVerifikasi(token);
+      if (!mounted) return;
+      setState(() {
+        galat = null;
+        perluVerifikasi = false;
+        berhasil = 'Tautan verifikasi dikirim ulang ke ${akun.text.trim()}. Cek juga folder Spam.';
+      });
+    } on FirebaseGalat catch (e) {
+      tampilGalat(e.pesan);
+    } catch (_) {
+      tampilGalat('Gagal mengirim ulang tautan. Coba lagi.');
+    }
+    if (mounted) setState(() => sibuk = false);
+  }
+
+  Future<void> dialogBerhasil(String email) => showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (d) => AlertDialog(
+          icon: const Icon(Icons.mark_email_read_outlined, size: 44, color: indigo),
+          title: const Text('Registrasi Berhasil!', textAlign: TextAlign.center),
+          content: Text(
+              'Tautan verifikasi dikirim ke\n$email\n\n'
+              'Cek email Anda (termasuk folder Spam), buka tautannya, lalu masuk.',
+              textAlign: TextAlign.center,
+              style: gaya(13, slate)),
+          actions: [
+            SizedBox(
+                width: double.infinity,
+                child: FilledButton(onPressed: () => Navigator.of(d).pop(), child: const Text('OK, Mengerti'))),
+          ],
+        ),
+      );
+
+  void hubungiAdmin() {
+    final a = akun.text.trim();
+    bukaWa('Halo Admin Percetakan Bintang Utama, saya lupa kata sandi akun saya'
+        '${a.isEmpty ? '' : ' ($a)'}. Mohon dibantu atur ulang.');
+  }
+
+  // Lupa kata sandi: tautan reset dikirim ke email lewat Firebase. Akun lama (tanpa
+  // Firebase) tetap bisa minta admin mengatur ulang lewat WhatsApp.
+  Future<void> lupaSandi() async {
+    if (!firebaseAktif) return hubungiAdmin();
+    final c = TextEditingController(text: _email.hasMatch(akun.text.trim()) ? akun.text.trim() : '');
+    final email = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Lupa Kata Sandi'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Masukkan email akun Anda. Kami kirim tautan untuk membuat kata sandi baru.',
+              style: gaya(13, slate)),
+          const SizedBox(height: 12),
+          TextField(
+              controller: c,
+              keyboardType: TextInputType.emailAddress,
+              style: gaya(13, gelap),
+              decoration: dekor('contoh@email.com', Icons.alternate_email)),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () {
+                Navigator.of(d).pop();
+                hubungiAdmin();
+              },
+              child: const Text('Hubungi admin')),
+          TextButton(onPressed: () => Navigator.of(d).pop(), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.of(d).pop(c.text.trim()), child: const Text('Kirim tautan')),
+        ],
+      ),
+    );
+    if (email == null || email.isEmpty || !mounted) return;
+    if (!_email.hasMatch(email)) return setState(() => galat = 'Format email tidak valid.');
+    setState(() {
+      sibuk = true;
+      galat = null;
+      berhasil = null;
+    });
+    final umum = 'Jika email $email terdaftar, tautan untuk membuat kata sandi baru sudah dikirim. '
+        'Cek juga folder Spam.';
+    try {
+      await FirebaseAuth.kirimResetSandi(email.toLowerCase());
+      if (mounted) setState(() => berhasil = umum);
+    } on FirebaseGalat catch (e) {
+      if (e.kode == 'EMAIL_NOT_FOUND') {
+        if (mounted) setState(() => berhasil = umum); // tidak membocorkan email yang terdaftar
+      } else {
+        tampilGalat(e.pesan);
+      }
+    } catch (_) {
+      tampilGalat('Tidak bisa terhubung. Periksa koneksi internet Anda.');
+    }
+    if (mounted) setState(() => sibuk = false);
+  }
+
+  Widget pesanBox(String teks, Color warna, {Widget? aksi}) => Container(
         padding: const EdgeInsets.all(12),
-        decoration: kotak(warna.withAlpha(40), warna, 8),
-        child: Text(teks, style: gaya(12, Colors.white, FontWeight.w600)),
+        decoration: BoxDecoration(
+            color: warna.withAlpha(25),
+            border: Border.all(color: warna),
+            borderRadius: BorderRadius.circular(10)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(teks, style: gaya(12, gelap, FontWeight.w600)),
+          if (aksi != null) aksi,
+        ]),
       );
 
   @override
   Widget build(BuildContext context) {
     final form = Container(
       constraints: const BoxConstraints(maxWidth: 400),
-      padding: const EdgeInsets.all(28),
-      decoration: kotak(const Color(0x1AFFFFFF), const Color(0x33FFFFFF), 20),
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 24, offset: Offset(0, 10))],
+      ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 14, children: [
         Center(
           child: ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: Image.asset('assets/images/logo_BU.jpeg', width: 64, height: 64, fit: BoxFit.cover)),
+              child: Image.asset('assets/images/logo_BU.jpeg', width: 60, height: 60, fit: BoxFit.cover)),
         ),
-        Text('BINTANG UTAMA',
-            textAlign: TextAlign.center, style: gaya(20, Colors.white, FontWeight.w800)),
-        Text('PERCETAKAN & BENGKEL LAS',
-            textAlign: TextAlign.center, style: gaya(10, kuningMuda, FontWeight.w700)),
-        const SizedBox(height: 6),
-        Text(daftar ? 'Buat Akun Baru' : 'Masuk ke Akun Anda',
-            textAlign: TextAlign.center, style: gaya(16, Colors.white, FontWeight.w700)),
+        Text('BINTANG UTAMA', textAlign: TextAlign.center, style: gaya(19, indigoTua, FontWeight.w800)),
+        Text(daftar ? 'Buat akun baru untuk mulai memesan' : 'Masuk ke akun Anda',
+            textAlign: TextAlign.center, style: gaya(13, slate, FontWeight.w600)),
         if (berhasil != null) pesanBox(berhasil!, const Color(0xFF10B981)),
-        if (galat != null) pesanBox(galat!, const Color(0xFFEF4444)),
-        label(daftar ? 'Email' : 'Email / Username',
-            input(akun, daftar ? 'nama@email.com' : 'Email atau username', jenis: TextInputType.emailAddress)),
-        label('Kata Sandi', input(sandi, daftar ? 'Minimal 6 karakter' : 'Kata sandi', rahasia: true)),
-        if (daftar) label('Ulangi Kata Sandi', input(ulang, 'Ketik ulang kata sandi', rahasia: true)),
+        if (galat != null)
+          pesanBox(galat!, const Color(0xFFEF4444),
+              aksi: perluVerifikasi
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: InkWell(
+                        onTap: kirimUlangVerifikasi,
+                        child: Text('Kirim ulang tautan verifikasi',
+                            style: gaya(12, indigo, FontWeight.w800)
+                                .copyWith(decoration: TextDecoration.underline)),
+                      ),
+                    )
+                  : null),
+        if (daftar) lab('NAMA LENGKAP', kolom(nama, 'Masukkan nama lengkap', Icons.person_outline)),
+        lab(daftar ? 'EMAIL' : 'EMAIL / USERNAME',
+            kolom(akun, daftar ? 'contoh@email.com' : 'Email atau username',
+                daftar ? Icons.alternate_email : Icons.person_outline,
+                jenis: TextInputType.emailAddress)),
+        lab('PASSWORD',
+            kolom(sandi, daftar ? 'Minimal 6 karakter' : 'Kata sandi', Icons.lock_outline, rahasia: true)),
+        if (daftar)
+          lab('KONFIRMASI PASSWORD', kolom(ulang, 'Ulangi password', Icons.lock_outline, rahasia: true)),
         if (!daftar)
           Align(
             alignment: Alignment.centerRight,
             child: InkWell(
               onTap: lupaSandi,
               child: Text('Lupa kata sandi?',
-                  style: gaya(12, kuningMuda, FontWeight.w700).copyWith(decoration: TextDecoration.underline)),
+                  style: gaya(12, indigo, FontWeight.w700).copyWith(decoration: TextDecoration.underline)),
             ),
           ),
-        const SizedBox(height: 4),
-        tombol(sibuk ? 'Memproses...' : (daftar ? 'Daftar' : 'Masuk'), kirim,
-            ikon: daftar ? Icons.person_add : Icons.login),
+        const SizedBox(height: 2),
+        tombol(sibuk ? 'Memproses...' : (daftar ? 'Daftar sekarang' : 'Masuk'), kirim,
+            ikon: daftar ? Icons.person_add_alt_1 : Icons.login, latar: indigo, warna: Colors.white),
+        Row(children: [
+          const Expanded(child: Divider()),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text('atau', style: gaya(11, abu))),
+          const Expanded(child: Divider()),
+        ]),
         Wrap(
           alignment: WrapAlignment.center,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(daftar ? 'Sudah punya akun? ' : 'Belum punya akun? ',
-                style: gaya(12, const Color(0xFFCBD5E1))),
+            Text(daftar ? 'Sudah punya akun? ' : 'Belum punya akun? ', style: gaya(12, slate)),
             InkWell(
               onTap: () => ganti(!daftar),
-              child: Text(daftar ? 'Masuk' : 'Daftar',
-                  style: gaya(12, kuningMuda, FontWeight.w800).copyWith(decoration: TextDecoration.underline)),
+              child: Text(daftar ? 'Masuk di sini' : 'Daftar di sini',
+                  style: gaya(12, indigo, FontWeight.w800).copyWith(decoration: TextDecoration.underline)),
             ),
           ],
         ),
+        if (firebaseAktif) ...[
+          const Divider(),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            const Icon(Icons.lock_outline, size: 13, color: abu),
+            const SizedBox(width: 6),
+            Text('Data kamu dilindungi Firebase Authentication', style: gaya(10, abu)),
+          ]),
+        ],
       ]),
     );
 

@@ -20,7 +20,7 @@ class Pengguna {
   bool get pelanggan => role == 'pelanggan';
 
   /// Teks yang ditampilkan di navbar.
-  String get tampil => nama.isNotEmpty ? nama : (email.isNotEmpty ? email : username);
+  String get tampil => email.isNotEmpty ? email : (nama.isNotEmpty ? nama : username);
 
   factory Pengguna.fromJson(Map<String, dynamic> j) => Pengguna(
         id: '${j['id'] ?? ''}',
@@ -73,14 +73,20 @@ class Auth {
     return isi;
   }
 
-  /// Mengembalikan true kalau server meminta verifikasi kode email (VERIFIKASI_EMAIL=ya).
-  static Future<bool> daftar({required String email, required String sandi}) async {
-    final d = await _kirim('register', {'email': email, 'sandi': sandi});
-    return d['verifikasi'] == true;
+  static Future<void> daftar({required String akun, required String sandi}) async {
+    await _kirim('register', {'akun': akun, 'sandi': sandi});
   }
 
   static Future<void> masuk(String akun, String sandi) async {
-    final d = await _kirim('login', {'akun': akun, 'sandi': sandi});
+    await _mulaiSesi(await _kirim('login', {'akun': akun, 'sandi': sandi}));
+  }
+
+  /// Masuk dengan token dari Firebase (pelanggan yang daftar lewat email).
+  static Future<void> masukFirebase(String idToken) async {
+    await _mulaiSesi(await _kirim('firebase-login', {'idToken': idToken}));
+  }
+
+  static Future<void> _mulaiSesi(Map<String, dynamic> d) async {
     Sesi.token = '${d['token']}';
     Sesi.kini = Pengguna.fromJson(Map<String, dynamic>.from(d['pengguna'] as Map));
     Sesi.berubah.value++;
@@ -132,13 +138,6 @@ class Auth {
 
   static Future<void> aturSandi(String email, String kode, String baru) async {
     await _kirim('atur-sandi', {'email': email, 'kode': kode, 'baru': baru});
-  }
-
-  /// Mengubah nama dan WhatsApp akun yang sedang login, lalu memperbarui Sesi.kini.
-  static Future<void> ubahProfil(String nama, String wa) async {
-    final d = await _kirim('profil', {'nama': nama, 'wa': wa});
-    Sesi.kini = Pengguna.fromJson(Map<String, dynamic>.from(d['pengguna'] as Map));
-    Sesi.berubah.value++;
   }
 
   static Future<void> gantiSandi(String lama, String baru) async {
