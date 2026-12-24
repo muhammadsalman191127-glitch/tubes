@@ -191,7 +191,7 @@ class _IsiPromoState extends State<_IsiPromo> with SingleTickerProviderStateMixi
           width: 92,
           height: 92,
           alignment: Alignment.center,
-          decoration: BoxDecoration(
+          decoration: BoxDecoration(  
             shape: BoxShape.circle,
             gradient: const LinearGradient(
                 begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFEF4444), Color(0xFFB91C1C)]),
