@@ -223,7 +223,7 @@ class _IsiPromoState extends State<_IsiPromo> with SingleTickerProviderStateMixi
                 Container(
                     decoration: const BoxDecoration(
                         gradient: LinearGradient(
-                            begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF4F46E5), Color(0xFF7C3AED)]))),
+                            begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF0EA5E9), Color(0xFF38BDF8)]))),
                 const Positioned(left: 24, top: 18, child: Icon(Icons.auto_awesome, color: Color(0x88FBBF24), size: 26)),
                 const Positioned(right: 120, top: 40, child: Icon(Icons.star, color: Color(0x66FFFFFF), size: 16)),
                 const Positioned(left: 80, bottom: 18, child: Icon(Icons.star, color: Color(0x66FFFFFF), size: 14)),
@@ -235,7 +235,7 @@ class _IsiPromoState extends State<_IsiPromo> with SingleTickerProviderStateMixi
         child: DecoratedBox(
           decoration: const BoxDecoration(
               gradient: LinearGradient(
-                  begin: Alignment.center, end: Alignment.bottomCenter, colors: [Color(0x00312E81), Color(0xFF312E81)])),
+                  begin: Alignment.center, end: Alignment.bottomCenter, colors: [Color(0x000284C7), Color(0xFF0284C7)])),
         ),
       ),
       if (p.label.isNotEmpty)
@@ -399,7 +399,7 @@ class _PromoMiniState extends State<PromoMini> with SingleTickerProviderStateMix
     return Container(
       decoration: const BoxDecoration(
           gradient: LinearGradient(
-              begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF4F46E5), Color(0xFF7C3AED)])),
+              begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF0EA5E9), Color(0xFF38BDF8)])),
       child: Stack(children: [
         const Positioned(right: 10, top: 28, child: Icon(Icons.star, size: 14, color: Color(0x88FBBF24))),
         const Positioned(left: 12, top: 56, child: Icon(Icons.auto_awesome, size: 16, color: Color(0x66FFFFFF))),
@@ -463,7 +463,7 @@ class _PromoMiniState extends State<PromoMini> with SingleTickerProviderStateMix
                             const DecoratedBox(
                               decoration: BoxDecoration(
                                 gradient: LinearGradient(
-                                    begin: Alignment(0, -0.1), end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0xDD1E1B4B)]),
+                                    begin: Alignment(0, -0.1), end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0xDD0C4A6E)]),
                               ),
                             ),
                             if (p.diskon.isNotEmpty && p.gambar.isNotEmpty)

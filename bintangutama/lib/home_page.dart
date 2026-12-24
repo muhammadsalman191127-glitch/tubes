@@ -34,6 +34,7 @@ class _HomeState extends State<HomePage> {
 
   Promo? promo; // popup yang sedang berlaku (null kalau tidak ada)
   var miniDitutup = false;
+  var besarTerbuka = false; // popup kecil disembunyikan selama popup besar terbuka
   var _sudahMasuk = Sesi.masuk;
 
   @override
@@ -64,7 +65,7 @@ class _HomeState extends State<HomePage> {
     _promoSudahTampil = true;
     final p = await segarkanPromo();
     if (!mounted || p == null) return;
-    await tampilkanPromo(context, p, aksi: aksiPromo);
+    await bukaBesar(p);
   }
 
   // Setelah login: popup kecil muncul lagi, dan popup besar tampil untuk pelanggan
@@ -87,7 +88,17 @@ class _HomeState extends State<HomePage> {
     }
     final p = await segarkanPromo();
     if (!mounted || p == null) return;
-    await tampilkanPromo(context, p, aksi: aksiPromo);
+    await bukaBesar(p);
+  }
+
+  // Popup besar. Selama terbuka, popup kecil disembunyikan; muncul lagi setelah ditutup.
+  Future<void> bukaBesar(Promo p) async {
+    setState(() => besarTerbuka = true);
+    try {
+      await tampilkanPromo(context, p, aksi: aksiPromo);
+    } finally {
+      if (mounted) setState(() => besarTerbuka = false);
+    }
   }
 
   // Tujuan tombol popup sesuai pilihan admin.
@@ -339,12 +350,12 @@ class _HomeState extends State<HomePage> {
       ),
         // Popup kecil di pojok kanan bawah. Diklik untuk membuka popup besar.
         // Tampil juga untuk pelanggan yang sudah login (tidak di dasbor admin).
-        if (promo != null && !miniDitutup && !(admin && Sesi.kini?.admin == true))
+        if (promo != null && !miniDitutup && !besarTerbuka && !(admin && Sesi.kini?.admin == true))
           Positioned(
             right: 16,
             bottom: 16,
             child: PromoMini(promo!,
-                buka: () => tampilkanPromo(context, promo!, aksi: aksiPromo),
+                buka: () => bukaBesar(promo!),
                 tutup: () => setState(() => miniDitutup = true)),
           ),
       ]),
