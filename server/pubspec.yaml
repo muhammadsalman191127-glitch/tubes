@@ -1,0 +1,9 @@
+name: web_bu_server
+publish_to: none
+environment:
+  sdk: ^3.4.0
+dependencies:
+  mysql_client_plus: ^0.1.2
+  shelf: ^1.4.0
+  crypto: ^3.0.3
+  mailer: ^6.1.0
