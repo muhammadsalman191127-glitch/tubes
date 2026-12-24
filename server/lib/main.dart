@@ -4,7 +4,6 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart';
 import 'auth.dart';
 import 'database.dart';
-import 'env.dart';
 import 'pengaturan_bayar.dart';
 import 'desain.dart';
 import 'email.dart';
@@ -18,6 +17,13 @@ const header = {
   'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
   'access-control-allow-headers': 'content-type, authorization',
 };
+
+/// Menyamarkan nama: huruf pertama dan terakhir tiap kata tetap, tengahnya jadi bintang.
+String samarkanNama(String? nama) => (nama ?? '').trim().split(RegExp(r'\s+')).map((k) {
+      final h = k.runes.toList();
+      if (h.length <= 2) return k;
+      return '${String.fromCharCode(h.first)}${'*' * (h.length - 2)}${String.fromCharCode(h.last)}';
+    }).join(' ');
 
 void main() async {
   final db = await siapkanDatabase();
@@ -139,10 +145,6 @@ void main() async {
       if (halaman != null) return halaman;
 
       // ---------- AKUN ----------
-      // Verifikasi email saat daftar: nyalakan dengan VERIFIKASI_EMAIL=ya di .env.
-      // Bawaan: mati, jadi akun baru langsung aktif tanpa kode.
-      final wajibVerifikasi = (ambilEnv('VERIFIKASI_EMAIL') ?? '').trim().toLowerCase() == 'ya';
-
       if (rute == 'POST api/register') {
         final d = await badan(req);
         final email = '${d['email'] ?? ''}'.trim().toLowerCase();
@@ -166,9 +168,7 @@ void main() async {
           final a = ada.rows.first.assoc();
           // Akun yang sudah aktif tidak boleh didaftarkan ulang. Akun yang belum
           // diverifikasi boleh mendaftar lagi (sandi diperbarui, kode dikirim ulang).
-          if (!wajibVerifikasi || a['terverifikasi'] != '0') {
-            return json({'pesan': 'Email sudah terdaftar'}, 409);
-          }
+          if (a['terverifikasi'] != '0') return json({'pesan': 'Email sudah terdaftar'}, 409);
           await db.execute('UPDATE users SET password = :p WHERE id = :id',
               {'p': hashSandi(sandi), 'id': a['id']});
         } else {
@@ -177,10 +177,6 @@ void main() async {
               "INSERT INTO users (nama, email, whatsapp, password, role, terverifikasi) "
               "VALUES (:n, :e, '', :p, 'pelanggan', 0)",
               {'n': email.split('@').first, 'e': email, 'p': hashSandi(sandi)});
-        }
-        if (!wajibVerifikasi) {
-          await db.execute('UPDATE users SET terverifikasi = 1 WHERE email = :e', {'e': email});
-          return json({'pesan': 'ok', 'verifikasi': false});
         }
         final galatKirim = await kirimKode(db, email, 'daftar');
         if (galatKirim != null) {
@@ -219,11 +215,7 @@ void main() async {
         }
         gagalLogin.remove(kunci);
         if (u['terverifikasi'] == '0') {
-          if (wajibVerifikasi) {
-            return json({'pesan': 'Email belum diverifikasi.', 'verifikasi': true}, 403);
-          }
-          // Verifikasi dimatikan: akun lama yang tertunda ikut diaktifkan (sandinya sudah benar).
-          await db.execute('UPDATE users SET terverifikasi = 1 WHERE id = :id', {'id': u['id']});
+          return json({'pesan': 'Email belum diverifikasi.', 'verifikasi': true}, 403);
         }
         u.remove('terverifikasi');
         final token = tokenBaru();
@@ -393,11 +385,14 @@ void main() async {
             'status_bayar, user_id, total_harga, metode_bayar, tipe_bayar '
             'FROM pesanan ORDER BY id DESC');
         final uid = '${p!['id']}';
+        final adm = p['role'] == 'admin';
         return json(r.rows.map((b) {
           final m = Map<String, String?>.from(b.assoc());
           final milik = m['user_id'] == uid;
           m['milik'] = milik ? '1' : '0';
           if (!milik) {
+            // Nama pelanggan lain disamarkan (contoh: Budi Santoso -> B**i S******o).
+            if (!adm) m['nama_pemesan'] = samarkanNama(m['nama_pemesan']);
             m.remove('total_harga');
             m.remove('metode_bayar');
             m.remove('tipe_bayar');
