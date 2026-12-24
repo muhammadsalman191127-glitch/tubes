@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'auth.dart';
-import 'firebase_rest.dart';
 import 'tema.dart';
 
 class LoginPage extends StatefulWidget {

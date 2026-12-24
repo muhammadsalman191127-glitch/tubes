@@ -6,7 +6,6 @@ import 'auth.dart';
 import 'database.dart';
 import 'desain.dart';
 import 'email.dart';
-import 'firebase.dart';
 import 'produk.dart';
 import 'promo.dart';
 import 'web_statis.dart';
@@ -370,6 +369,24 @@ void main() async {
         await db.execute('DELETE FROM sesi WHERE user_id = :id', {'id': id});
         await hapusKode(db, email, 'sandi');
         return json({'pesan': 'ok'});
+      }
+
+      if (rute == 'POST api/profil') {
+        final p = await pengguna(req);
+        final t = tolak(p);
+        if (t != null) return t;
+        final d = await badan(req);
+        final nama = '${d['nama'] ?? ''}'.trim();
+        final nomor = '${d['wa'] ?? ''}'.replaceAll(RegExp(r'[\s-]'), '');
+        if (nama.isEmpty || nama.length > 100) {
+          return json({'pesan': 'Nama wajib diisi (maksimal 100 karakter)'}, 400);
+        }
+        if (nomor.isNotEmpty && !RegExp(r'^(\+62|62|0)8\d{8,11}$').hasMatch(nomor)) {
+          return json({'pesan': 'Nomor WhatsApp tidak valid'}, 400);
+        }
+        await db.execute('UPDATE users SET nama = :n, whatsapp = :w WHERE id = :id',
+            {'n': nama, 'w': nomor, 'id': p!['id']});
+        return json({'pengguna': {...p, 'nama': nama, 'whatsapp': nomor}});
       }
 
       if (rute == 'POST api/logout') {
