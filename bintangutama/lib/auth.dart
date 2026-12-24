@@ -175,7 +175,7 @@ class Auth {
 /// Web API Key dari Firebase Console > Project settings > General > Web API Key.
 /// Kunci ini bukan rahasia (memang terlihat di aplikasi web). Kosongkan kalau tidak
 /// memakai Firebase: pendaftaran kembali memakai akun bebas tanpa verifikasi.
-const firebaseApiKey = '';
+const firebaseApiKey = 'AIzaSyAfNIyFasbOQzMEfFy6Smid8J67CgmTgOQ';
 
 bool get firebaseAktif => firebaseApiKey.isNotEmpty;
 
