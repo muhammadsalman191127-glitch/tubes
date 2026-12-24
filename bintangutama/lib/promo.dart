@@ -191,7 +191,7 @@ class _IsiPromoState extends State<_IsiPromo> with SingleTickerProviderStateMixi
           width: 92,
           height: 92,
           alignment: Alignment.center,
-          decoration: BoxDecoration(  
+          decoration: BoxDecoration(
             shape: BoxShape.circle,
             gradient: const LinearGradient(
                 begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFEF4444), Color(0xFFB91C1C)]),
@@ -223,7 +223,7 @@ class _IsiPromoState extends State<_IsiPromo> with SingleTickerProviderStateMixi
                 Container(
                     decoration: const BoxDecoration(
                         gradient: LinearGradient(
-                            begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF0EA5E9), Color(0xFF38BDF8)]))),
+                            begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF4F46E5), Color(0xFF7C3AED)]))),
                 const Positioned(left: 24, top: 18, child: Icon(Icons.auto_awesome, color: Color(0x88FBBF24), size: 26)),
                 const Positioned(right: 120, top: 40, child: Icon(Icons.star, color: Color(0x66FFFFFF), size: 16)),
                 const Positioned(left: 80, bottom: 18, child: Icon(Icons.star, color: Color(0x66FFFFFF), size: 14)),
@@ -235,7 +235,7 @@ class _IsiPromoState extends State<_IsiPromo> with SingleTickerProviderStateMixi
         child: DecoratedBox(
           decoration: const BoxDecoration(
               gradient: LinearGradient(
-                  begin: Alignment.center, end: Alignment.bottomCenter, colors: [Color(0x000284C7), Color(0xFF0284C7)])),
+                  begin: Alignment.center, end: Alignment.bottomCenter, colors: [Color(0x00312E81), Color(0xFF312E81)])),
         ),
       ),
       if (p.label.isNotEmpty)
@@ -399,7 +399,7 @@ class _PromoMiniState extends State<PromoMini> with SingleTickerProviderStateMix
     return Container(
       decoration: const BoxDecoration(
           gradient: LinearGradient(
-              begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF0EA5E9), Color(0xFF38BDF8)])),
+              begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF4F46E5), Color(0xFF7C3AED)])),
       child: Stack(children: [
         const Positioned(right: 10, top: 28, child: Icon(Icons.star, size: 14, color: Color(0x88FBBF24))),
         const Positioned(left: 12, top: 56, child: Icon(Icons.auto_awesome, size: 16, color: Color(0x66FFFFFF))),
@@ -463,7 +463,7 @@ class _PromoMiniState extends State<PromoMini> with SingleTickerProviderStateMix
                             const DecoratedBox(
                               decoration: BoxDecoration(
                                 gradient: LinearGradient(
-                                    begin: Alignment(0, -0.1), end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0xDD0C4A6E)]),
+                                    begin: Alignment(0, -0.1), end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0xDD1E1B4B)]),
                               ),
                             ),
                             if (p.diskon.isNotEmpty && p.gambar.isNotEmpty)
@@ -696,29 +696,40 @@ class _EditPromoState extends State<EditPromo> {
                       ? Image.memory(fotoBaru!, fit: BoxFit.cover)
                       : adaFoto
                           ? gambar(widget.promo.gambar)
-                          : Center(child: Text('Tanpa gambar (ukuran ideal 1280 x 720)', style: gaya(12, abu))),
+                          : InkWell(
+                              onTap: sibuk ? null : pilih,
+                              child: Center(
+                                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                const Icon(Icons.add_photo_alternate_outlined, size: 42, color: indigo),
+                                const SizedBox(height: 6),
+                                Text('Tambah foto', style: gaya(14, indigo, FontWeight.w700)),
+                                Text('Ukuran ideal 1280 x 720', style: gaya(11, abu)),
+                              ])),
+                            ),
                 ),
               ),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                OutlinedButton.icon(
-                    onPressed: sibuk ? null : pilih,
-                    icon: const Icon(Icons.upload, size: 18),
-                    label: const Text('Pilih Gambar')),
+              // Tombol foto: tiga ubin sama lebar, rapi dan berikon.
+              Row(spacing: 8, children: [
+                Expanded(
+                    child: _AksiFoto(
+                        ikon: Icons.add_photo_alternate_outlined,
+                        teks: adaFoto ? 'Ganti' : 'Pilih Foto',
+                        aksi: sibuk ? null : pilih)),
                 if (kIsWeb)
-                  OutlinedButton.icon(
-                      onPressed: sibuk ? null : tempel,
-                      icon: const Icon(Icons.content_paste, size: 18),
-                      label: const Text('Tempel Gambar')),
-                if (adaFoto)
-                  OutlinedButton.icon(
-                      onPressed: sibuk
-                          ? null
-                          : () => setState(() {
-                                fotoBaru = null;
-                                hapusFoto = true;
-                              }),
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      label: const Text('Hapus Gambar')),
+                  Expanded(
+                      child: _AksiFoto(
+                          ikon: Icons.content_paste_go_outlined, teks: 'Tempel', aksi: sibuk ? null : tempel)),
+                Expanded(
+                    child: _AksiFoto(
+                        ikon: Icons.delete_outline,
+                        teks: 'Hapus',
+                        warna: const Color(0xFFDC2626),
+                        aksi: sibuk || !adaFoto
+                            ? null
+                            : () => setState(() {
+                                  fotoBaru = null;
+                                  hapusFoto = true;
+                                }))),
               ]),
               isianTeks(label, 'Label kecil (contoh: PROMO SPESIAL)', maks: 60),
               isianTeks(diskon, 'Besar diskon di lencana (contoh: 20% atau 50rb)', maks: 30),
@@ -768,4 +779,30 @@ class _EditPromoState extends State<EditPromo> {
           FilledButton(onPressed: sibuk ? null : simpan, child: Text(sibuk ? 'Menyimpan...' : 'Simpan')),
         ],
       );
+}
+
+/// Ubin tombol foto: ikon di atas, tulisan di bawah.
+class _AksiFoto extends StatelessWidget {
+  const _AksiFoto({required this.ikon, required this.teks, required this.aksi, this.warna = indigo});
+  final IconData ikon;
+  final String teks;
+  final VoidCallback? aksi;
+  final Color warna;
+  @override
+  Widget build(BuildContext context) {
+    final c = aksi == null ? const Color(0xFF94A3B8) : warna;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: aksi,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: kotak(Colors.white, aksi == null ? garis : c.withAlpha(110), 12),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(ikon, size: 22, color: c),
+          const SizedBox(height: 4),
+          Text(teks, style: gaya(12, c, FontWeight.w700)),
+        ]),
+      ),
+    );
+  }
 }
