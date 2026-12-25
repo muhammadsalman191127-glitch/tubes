@@ -19,3 +19,10 @@
 
 # Cache dan hasil pengujian
 **/coverage/
+
+server/web/
+*.sql
+*.zip
+.env
+**/.env
+server/uploads/
